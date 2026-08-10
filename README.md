@@ -60,3 +60,20 @@ See `tests/README.md` for the rules that keep the suite parallel-safe.
    Determinism section depending on whether your game needs reproducible runs.
 6. Write `requirements.md` (what the game is) and `design.md` (how it is built),
    or delete the Specification Management section of `CLAUDE.md`.
+7. `LICENSE` — put your own name and year on it, or replace it. What you build on
+   top of this template is yours to license however you like.
+
+## License
+
+MIT — see [LICENSE](LICENSE). Use it, change it, ship it; the notice has to come
+along.
+
+[GUT](https://github.com/bitwes/Gut), which `./setup.sh` fetches into `addons/`,
+is MIT as well and carries its own licence in that directory. `addons/` is
+gitignored here, so this repository does not redistribute it — if you commit it,
+its licence file needs to travel with it.
+
+Assets you add are a separate question from code, and fonts especially: some
+require their notice to be displayed in the game itself. Keep a
+`THIRD-PARTY-NOTICES.txt` once you have any, and make sure whatever it demands
+actually happens.
