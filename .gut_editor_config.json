@@ -1,0 +1,23 @@
+{
+	"panel_options": {
+		"hide_orphans": false,
+		"hide_passing": false,
+		"output_font_name": "JetBrains Mono",
+		"output_font_size": 12,
+		"use_colors": true
+	},
+	"config_file": "res://.gutconfig.json",
+	"dirs": ["res://tests"],
+	"include_subdirs": true,
+	"should_exit": true,
+	"log_level": 1,
+	"opacity": 100,
+	"compact_mode": false,
+	"font_name": "JetBrains Mono",
+	"font_size": 16,
+	"hide_orphans": true,
+	"hide_result_tree": false,
+	"hide_output_text": false,
+	"hide_settings": false,
+	"use_colors": true
+}

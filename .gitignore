@@ -1,0 +1,28 @@
+# Godot 4+ specific ignores
+.godot/
+.claude/
+/android/
+
+# Fetched by ./setup.sh, not committed
+addons/
+
+# Test output and scratch
+feature_screenshots/
+tmp/
+
+# Export output — a build artifact is not source; the release workflow builds it
+dist/
+
+# Test runner temp directories
+tests/.parallel_worker_*/
+
+# OS / Python junk
+.DS_Store
+__pycache__/
+
+# NOTE on assets: think twice before ignoring a directory the game needs at
+# runtime. An ignored asset directory means a CI checkout does not have it, and a
+# game usually RUNS FINE without its audio or its optional art — so the release
+# ships broken and nothing fails. If a rebuild step is the reason for ignoring
+# it, remember that the rebuild has to still work months later, on a clean
+# machine, with whatever versions the registry serves that day.

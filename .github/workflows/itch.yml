@@ -1,0 +1,185 @@
+# Export the Web build and push it to itch.io.
+#
+# Triggered by a v* tag, or by hand from the Actions tab. The build is the one the
+# player gets, so it is made HERE rather than from whatever happens to be in a
+# developer's dist/ directory.
+#
+# WHAT YOU MUST ADD ONCE, in Settings → Secrets and variables → Actions:
+#   secret    BUTLER_API_KEY   from https://itch.io/user/settings/api-keys
+#   variable  ITCH_USER        your itch username
+#   variable  ITCH_GAME        the game's URL slug on itch
+# The first step fails with a plain sentence if any of the three is missing, so a
+# misconfigured release stops before it builds for six minutes.
+#
+# tools/test_itch_workflow.py checks the parts of this that can be checked without
+# pushing a tag, and runs as part of `./run_tests.sh --self-test`.
+name: Publish to itch.io
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "itch channel to push to"
+        default: html5
+        required: false
+
+# The Godot version the project is built against. Bump this and
+# project.godot's config/features together -- tools/test_itch_workflow.py
+# asserts they agree, because a mismatch fails in the middle of an export with a
+# message about the project rather than about the engine.
+env:
+  GODOT_VERSION: 4.7.1
+  GODOT_RELEASE: stable
+  EXPORT_PRESET: Web
+  EXPORT_DIR: dist/http
+  # What the downloadable zip is called, before the version and date are added.
+  ARTIFACT_SLUG: web-build
+  # A ceiling on the shipped pck, in MB. This is not a preference: Godot's
+  # exporter does not read .gitignore, so one missing entry in
+  # export_presets.cfg's exclude_filter quietly ships every screenshot in the
+  # repository. Raise it when the game legitimately grows; the point is that
+  # growing by 50x has to be a decision somebody made.
+  MAX_PCK_MB: 100
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the release is configured
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+          ITCH_USER: ${{ vars.ITCH_USER }}
+          ITCH_GAME: ${{ vars.ITCH_GAME }}
+        run: |
+          missing=""
+          [ -n "$BUTLER_API_KEY" ] || missing="$missing BUTLER_API_KEY(secret)"
+          [ -n "$ITCH_USER" ] || missing="$missing ITCH_USER(variable)"
+          [ -n "$ITCH_GAME" ] || missing="$missing ITCH_GAME(variable)"
+          if [ -n "$missing" ]; then
+            echo "Nothing was published. Add these in Settings -> Secrets and"
+            echo "variables -> Actions, then re-run:$missing"
+            exit 1
+          fi
+
+      # v5, not v4: v4's action.yml runs on Node 20, which the runners now force
+      # onto Node 24 and warn about once per action, every release -- and the day
+      # they stop forcing it, the warning becomes a failure.
+      # tools/test_itch_workflow.py holds the table of which major is safe.
+      - uses: actions/checkout@v5
+
+      - name: Install Godot ${{ env.GODOT_VERSION }} and its export templates
+        run: |
+          set -euo pipefail
+          base="https://github.com/godotengine/godot/releases/download"
+          tag="${GODOT_VERSION}-${GODOT_RELEASE}"
+          curl -fsSL -o godot.zip \
+            "$base/$tag/Godot_v${tag}_linux.x86_64.zip"
+          curl -fsSL -o templates.tpz \
+            "$base/$tag/Godot_v${tag}_export_templates.tpz"
+          unzip -q godot.zip
+          mv "Godot_v${tag}_linux.x86_64" /usr/local/bin/godot
+          chmod +x /usr/local/bin/godot
+          # An export with no templates fails with a message about the PROJECT,
+          # which sends you looking in the wrong place entirely.
+          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}"
+          unzip -q templates.tpz
+          mv templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}/"
+          godot --version
+
+      - name: Import the project
+        # Once, and its failure is ignored on purpose: a first import of a project
+        # with no .godot/ cache exits non-zero on warnings while having done the
+        # work. The export in the next step is what has to succeed.
+        run: godot --headless --path . --import || true
+
+      - name: Export the Web build
+        run: |
+          set -euo pipefail
+          mkdir -p "$EXPORT_DIR"
+          godot --headless --path . \
+            --export-release "$EXPORT_PRESET" "$EXPORT_DIR/index.html"
+          ls -la "$EXPORT_DIR"
+          test -f "$EXPORT_DIR/index.html"
+          test -f "$EXPORT_DIR/index.pck"
+
+      - name: Check the build is not carrying the repository with it
+        # Godot's exporter does NOT read .gitignore. A pck that suddenly grows by
+        # two orders of magnitude is export_presets.cfg's exclude_filter having
+        # missed a directory -- screenshots, docs, test fixtures -- and nothing
+        # about the build fails, so the only symptom is a slow download. A number
+        # with a ceiling on it is how that gets noticed.
+        run: |
+          set -euo pipefail
+          bytes=$(wc -c < "$EXPORT_DIR/index.pck" | tr -d ' ')
+          mb=$(( bytes / 1024 / 1024 ))
+          echo "index.pck is ${mb} MB"
+          if [ "$mb" -gt "$MAX_PCK_MB" ]; then
+            echo "The pck is ${mb} MB, over the ${MAX_PCK_MB} MB ceiling."
+            echo "Check export_presets.cfg's exclude_filter — Godot ignores .gitignore."
+            echo "If the growth is real, raise MAX_PCK_MB in this workflow."
+            exit 1
+          fi
+
+      - name: Work out what to call this build
+        # The version is
+        # READ from project.godot -- the same field the title screen shows -- so
+        # the two cannot drift; a number kept in two places is a number that
+        # ends up disagreeing with itself.
+        #
+        # A tag names itself, because "v1.3" is a more precise fact than the
+        # working version when it exists. The UTC stamp goes on either way, so
+        # two builds of the same version are still distinguishable.
+        id: name
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n 's/^config\/version="\(.*\)"$/\1/p' project.godot)
+          if [ -z "$VERSION" ]; then
+            echo "project.godot has no config/version; nothing to name the build after."
+            exit 1
+          fi
+          case "$GITHUB_REF" in
+            refs/tags/*) VERSION="${GITHUB_REF_NAME#v}" ;;
+          esac
+          STAMP=$(date -u +%Y%m%d-%H%M)
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "STAMP=$STAMP" >> "$GITHUB_OUTPUT"
+          echo "Naming this build ${VERSION}-${STAMP}"
+
+      - name: Upload the build, named for what it is
+        # GitHub serves an artifact as <name>.zip, so naming the artifact names
+        # the zip somebody downloads from the run page. A build that does not say
+        # which build it is cannot be told apart from the last one once it has
+        # been downloaded.
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${{ env.ARTIFACT_SLUG }}-${{ steps.name.outputs.VERSION }}-${{ steps.name.outputs.STAMP }}
+          path: dist/http
+
+      - name: Report what is being shipped
+        # The size is worth printing every time, next to the ceiling checked
+        # above: the log is where a slow creep shows up before it trips a limit.
+        run: du -h -d 1 "$EXPORT_DIR" && du -h "$EXPORT_DIR/index.pck"
+
+      - name: Push it to itch.io
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+          VERSION: ${{ steps.name.outputs.VERSION }}
+          STAMP: ${{ steps.name.outputs.STAMP }}
+        run: |
+          set -euo pipefail
+          curl -fsSL -o butler.zip \
+            "https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default"
+          unzip -q butler.zip
+          chmod +x butler
+          ./butler -V
+          channel="${{ github.event.inputs.channel || 'html5' }}"
+          # Version AND date, always. One or the other is not enough: a tag
+          # alone gives no date, a date alone gives no version, and either way
+          # two builds of one version are indistinguishable on the itch page.
+          version="${VERSION}-${STAMP}"
+          ./butler push "$EXPORT_DIR" \
+            "${{ vars.ITCH_USER }}/${{ vars.ITCH_GAME }}:$channel" \
+            --userversion "$version"
+          ./butler status "${{ vars.ITCH_USER }}/${{ vars.ITCH_GAME }}"

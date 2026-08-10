@@ -1,0 +1,57 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+; Rename this and the Godot user data directory follows it. run_tests.py READS
+; this field to find the directory it backs the player's saves up from, so the
+; two cannot drift apart.
+config/name="GodotAITemplate"
+; The one place the version is written. The release workflow reads it, and a
+; title screen should read it too, so the number on screen and the number in the
+; build's name cannot disagree. Bump it HERE and nowhere else.
+config/version="0.1"
+run/main_scene="res://main_scene.tscn"
+; Bump this together with GODOT_VERSION in .github/workflows/itch.yml.
+; ./run_tests.sh --self-test checks that the two agree, because a mismatch fails
+; in the middle of an export with a message about the project.
+config/features=PackedStringArray("4.7", "GL Compatibility")
+config/icon="res://icon.svg"
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/dpi/allow_hidpi=true
+
+[audio]
+
+; 0 is Stream, 1 is Sample. Godot defaults the WEB override to Sample; every
+; other platform is Stream, and so is every test. Measured in a real browser,
+; Sample plays audio into a correctly built graph -- buffers decoded, gains
+; right, connected through to the destination -- and puts ZERO signal out of it.
+; Stream is the path every other platform already uses.
+general/default_playback_type.web=0
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/gut/plugin.cfg")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+; NOTE on 2D antialiasing: with MSAA off, any sprite rotated by a fraction of a
+; degree has a staircase on every edge, and a row of them reads as ragged. But
+; `anti_aliasing/quality/msaa_2d` does NOTHING under GL Compatibility — Godot
+; warns "2D MSAA is not yet supported for GLES3" on every launch and carries on.
+; If rotated sprites need smoothing here, do it in the texture or the shader.
